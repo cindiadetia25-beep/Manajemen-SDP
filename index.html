@@ -1183,10 +1183,55 @@
     // ============================================================================
     // SCANNER QR OTOMATIS (SUPPORT ANTRIAN OFFLINE & BEEP NYARING)
     // ============================================================================
+    // Suara peringatan ganda jika NRA sudah pernah di-scan hari ini
+    function playDuplicateBeepSound() {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            const audioCtx = new AudioCtx();
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(450, audioCtx.currentTime);
+            osc.frequency.setValueAtTime(320, audioCtx.currentTime + 0.14);
+
+            gainNode.gain.setValueAtTime(0.8, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.32);
+
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start(audioCtx.currentTime);
+            osc.stop(audioCtx.currentTime + 0.32);
+        } catch (e) { console.log("AudioContext error:", e); }
+    }
+
+    // Suara peringatan ganda jika NRA sudah pernah di-scan
+    function playDuplicateBeepSound() {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            const audioCtx = new AudioCtx();
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(450, audioCtx.currentTime);
+            osc.frequency.setValueAtTime(320, audioCtx.currentTime + 0.14);
+
+            gainNode.gain.setValueAtTime(0.8, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.32);
+
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start(audioCtx.currentTime);
+            osc.stop(audioCtx.currentTime + 0.32);
+        } catch (e) { console.log("AudioContext error:", e); }
+    }
+
     async function onScanSuccessAuto(decodedText) {
         const now = Date.now();
         const scannedNra = decodedText.trim();
 
+        // Jeda anti-pantulan kamera 3 detik untuk kartu yang sama
         if (scannedNra === lastScannedNra && (now - lastScanTime) < 3000) {
             return;
         }
@@ -1200,8 +1245,9 @@
         });
 
         if (!anggota) {
-            playBeepSound();
-            console.warn(`NRA [${scannedNra}] tidak terdaftar di Data Master.`);
+            playDuplicateBeepSound();
+            showCustomAlert("NRA TIDAK TERDAFTAR", `Kartu dengan NRA [${scannedNra}] tidak ditemukan di Data Master Anggota!`, "fa-exclamation-triangle");
+            setTimeout(() => closeModal('customDialogModal'), 2500);
             return;
         }
 
@@ -1220,8 +1266,9 @@
         });
 
         if (isDuplicate) {
-            playBeepSound();
-            console.log(`Anggota ${nama} sudah presensi hari ini.`);
+            playDuplicateBeepSound();
+            showCustomAlert("SUDAH MELAKUKAN SCAN", `Anggota ${nama} [NRA: ${scannedNra}] sudah tercatat presensi pada tanggal ${formattedDateIndo}!`, "fa-exclamation-circle");
+            setTimeout(() => closeModal('customDialogModal'), 2500);
             return;
         }
 
@@ -1248,7 +1295,7 @@
             timestamp: formattedDateIndo
         });
     }
-
+    
     function initDefaultDateAdmin() {
         const today = new Date().toISOString().split('T')[0];
         const adminDateInput = document.getElementById("absensiTanggalInput");
@@ -1570,8 +1617,18 @@
         let sectionName = section === 'anggota' ? 'DATA MASTER ANGGOTA' : (section === 'absensi' ? 'REKAP ABSENSI RUTIN' : (section === 'absensiKhusus' ? 'REKAP ABSENSI KHUSUS' : 'DATA OPEN RECRUITMENT'));
         showCustomConfirm("HAPUS SEMUA DATA", `PERINGATAN! Seluruh isi ${sectionName} akan dihapus secara permanen. Lanjutkan?`, () => {
             if (section === 'anggota') globalDataMaster = [];
-            else if (section === 'absensi') { globalAbsensi = []; currentFilteredAbsensi = []; }
-            else if (section === 'absensiKhusus') { globalAbsensiKhusus = []; currentFilteredAbsensiKhusus = []; }
+            else if (section === 'absensi') { 
+                globalAbsensi = []; 
+                currentFilteredAbsensi = []; 
+                lastScannedNra = ""; 
+                lastScanTime = 0; 
+            }
+            else if (section === 'absensiKhusus') { 
+                globalAbsensiKhusus = []; 
+                currentFilteredAbsensiKhusus = []; 
+                lastScannedNraKhusus = ""; 
+                lastScanTimeKhusus = 0; 
+            }
             else if (section === 'recruitment') globalRecruitment = [];
 
             renderAllTables();
@@ -1579,7 +1636,7 @@
             sendDataToSheet({ action: "clearAll", section: section });
         });
     }
-
+    
     function populateSelectAnggota() {
         const select = document.getElementById("absensiSelectNama");
         select.innerHTML = '<option value="">-- PILIH ANGGOTA BERURUTAN --</option>';
@@ -1941,6 +1998,8 @@ function renderPreviewAbsensi() {
                     const rTs = a.TimeStamp || a.Timestamp || a.timestamp || "";
                     return !(rNama.toLowerCase() === nama.toLowerCase() && rTs === rawTs);
                 });
+                lastScannedNraKhusus = "";
+                lastScanTimeKhusus = 0;
                 renderPreviewAbsensiKhusus();
             } else {
                 globalAbsensi = globalAbsensi.filter(a => {
@@ -1948,14 +2007,17 @@ function renderPreviewAbsensi() {
                     const rTs = a.TimeStamp || a.Timestamp || a.timestamp || "";
                     return !(rNama.toLowerCase() === nama.toLowerCase() && rTs === rawTs);
                 });
+                lastScannedNra = "";
+                lastScanTime = 0;
                 renderPreviewAbsensi();
             }
 
-            showCustomAlert("TERHAPUS", "Data absensi berhasil dihapus!");
+            showCustomAlert("TERHAPUS", "Data absensi berhasil dihapus dan siap di-scan ulang!");
             sendDataToSheet({
                 action: (mode === "khusus") ? "deleteAbsensiKhusus" : "deleteAbsensi",
                 nama_lengkap: nama,
-                timestamp: rawTs
+                timestamp: formatDateIndo(rawTs),
+                raw_timestamp: rawTs
             });
         });
     }
@@ -3013,7 +3075,7 @@ function printCardSingle() {
         }
     }
 
-    async function onScanSuccessAutoKhusus(decodedText) {
+   async function onScanSuccessAutoKhusus(decodedText) {
         const now = Date.now();
         const scannedNra = decodedText.trim();
         if (scannedNra === lastScannedNraKhusus && (now - lastScanTimeKhusus) < 3000) return;
@@ -3026,7 +3088,12 @@ function printCardSingle() {
             return rNra.toLowerCase() === scannedNra.toLowerCase();
         });
 
-        if (!anggota) { playBeepSound(); return; }
+        if (!anggota) {
+            playDuplicateBeepSound();
+            showCustomAlert("NRA TIDAK TERDAFTAR", `Kartu dengan NRA [${scannedNra}] tidak ditemukan di Data Master Anggota!`, "fa-exclamation-triangle");
+            setTimeout(() => closeModal('customDialogModal'), 2500);
+            return;
+        }
 
         const nama = anggota["NAMA LENGKAP"] || anggota["Nama_Lengkap"] || anggota["nama"] || "-";
         const kelas = anggota["KELAS"] || anggota["Kelas"] || anggota["kelas"] || "-";
@@ -3041,7 +3108,12 @@ function printCardSingle() {
             return rNama.toLowerCase() === nama.toLowerCase() && formatDateIndo(rawTs) === formattedDateIndo;
         });
 
-        if (isDuplicate) { playBeepSound(); return; }
+        if (isDuplicate) {
+            playDuplicateBeepSound();
+            showCustomAlert("SUDAH MELAKUKAN SCAN", `Anggota ${nama} [NRA: ${scannedNra}] sudah tercatat presensi Latihan Khusus pada tanggal ${formattedDateIndo}!`, "fa-exclamation-circle");
+            setTimeout(() => closeModal('customDialogModal'), 2500);
+            return;
+        }
 
         globalAbsensiKhusus.unshift({
             TimeStamp: formattedDateIndo,
@@ -3066,7 +3138,7 @@ function printCardSingle() {
             timestamp: formattedDateIndo
         });
     }
-
+    
     function populateSelectAnggotaKhusus() {
         const select = document.getElementById("absensiSelectNamaKhusus");
         if (!select) return;
