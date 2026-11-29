@@ -1111,6 +1111,7 @@
     let lastScanTime = 0;
     let lastScannedNraKhusus = "";
     let lastScanTimeKhusus = 0;
+    let isSyncingAction = false;
 
     // ============================================================================
     // LOGIKA SCANNER QR CODE OTOMATIS (LANGSUNG PRESENSI WITHOUT POP-UP)
@@ -1385,6 +1386,10 @@
         if (btnElement) {
             btnElement.classList.add('active');
         }
+
+        if (navigator.onLine && !isSyncingAction) {
+            loadData(true);
+        }
     }
 
     function updateLiveClock() {
@@ -1406,22 +1411,27 @@
         setTimeout(() => icon.classList.remove("fa-spin"), 300);
     }
 
-    async function loadData() {
-        if (globalDataMaster.length === 0) {
-            document.getElementById("tableAnggota").innerHTML = "<tr><td colspan='6' style='text-align:center;'><i class='fas fa-spinner fa-spin'></i> Memuat data master anggota...</td></tr>";
-        }
-        if (globalAbsensi.length === 0) {
-            document.getElementById("tablePreviewAbsensi").innerHTML = "<tr><td colspan='8' style='text-align:center;'><i class='fas fa-spinner fa-spin'></i> Memuat rekap absensi...</td></tr>";
-        }
-        if (globalRecruitment.length === 0) {
-            document.getElementById("tableOR").innerHTML = "<tr><td colspan='9' style='text-align:center;'><i class='fas fa-spinner fa-spin'></i> Memuat data pendaftar...</td></tr>";
+    async function loadData(silent = false) {
+        if (!silent) {
+            if (globalDataMaster.length === 0) {
+                document.getElementById("tableAnggota").innerHTML = "<tr><td colspan='6' style='text-align:center;'><i class='fas fa-spinner fa-spin'></i> Memuat data master anggota...</td></tr>";
+            }
+            if (globalAbsensi.length === 0) {
+                document.getElementById("tablePreviewAbsensi").innerHTML = "<tr><td colspan='8' style='text-align:center;'><i class='fas fa-spinner fa-spin'></i> Memuat rekap absensi...</td></tr>";
+            }
+            if (globalRecruitment.length === 0) {
+                document.getElementById("tableOR").innerHTML = "<tr><td colspan='9' style='text-align:center;'><i class='fas fa-spinner fa-spin'></i> Memuat data pendaftar...</td></tr>";
+            }
         }
 
         try {
             const res = await fetch(SCRIPT_URL + "?t=" + new Date().getTime());
             const data = await res.json();
 
-           globalDataMaster = data.dataMaster || [];
+            // Jangan timpa tampilan jika sedang mengirim perubahan data ke server
+            if (isSyncingAction && silent) return;
+
+            globalDataMaster = data.dataMaster || [];
             globalAbsensi = data.absensi || [];
             globalAbsensiKhusus = data.absensiKhusus || [];
             globalRecruitment = data.recruitment || [];
@@ -1433,9 +1443,27 @@
             renderDokumentasiKhusus();
         } catch (err) {
             console.error("Gagal memuat data:", err);
-            document.getElementById("tableAnggota").innerHTML = "<tr><td colspan='6' style='text-align:center; color:#ffd700;'>Gagal memuat data. Periksa koneksi Web App Apps Script Anda.</td></tr>";
+            if (!silent) {
+                document.getElementById("tableAnggota").innerHTML = "<tr><td colspan='6' style='text-align:center; color:#ffd700;'>Gagal memuat data. Periksa koneksi Web App Apps Script Anda.</td></tr>";
+            }
         }
     }
+
+    // Sinkronisasi otomatis setiap 10 detik tanpa perlu klik tombol Refresh
+    setInterval(() => {
+        const isLoggedIn = sessionStorage.getItem("paskibra_admin_logged") === "true";
+        if (isLoggedIn && navigator.onLine && !isSyncingAction && !document.hidden) {
+            loadData(true);
+        }
+    }, 10000);
+
+    // Langsung sinkronkan saat pengguna berpindah kembali ke tab/aplikasi ini
+    document.addEventListener("visibilitychange", () => {
+        const isLoggedIn = sessionStorage.getItem("paskibra_admin_logged") === "true";
+        if (!document.hidden && isLoggedIn && navigator.onLine && !isSyncingAction) {
+            loadData(true);
+        }
+    });
 
     function renderAllTables() {
         populateFilterAnggotaOptions();
@@ -2986,6 +3014,7 @@ function printCardSingle() {
             return;
         }
 
+        isSyncingAction = true;
         try {
             await fetch(SCRIPT_URL, {
                 method: "POST",
@@ -2993,8 +3022,12 @@ function printCardSingle() {
                 headers: { "Content-Type": "text/plain" },
                 body: JSON.stringify(payload)
             });
-            setTimeout(() => { loadData(); }, 1200);
+            setTimeout(async () => {
+                isSyncingAction = false;
+                await loadData(true);
+            }, 2200);
         } catch (err) { 
+            isSyncingAction = false;
             console.warn("Jaringan terputus, menyimpan data ke antrian offline...", err); 
             saveToOfflineQueue(payload);
         }
