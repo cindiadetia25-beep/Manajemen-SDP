@@ -13,6 +13,7 @@
     <!-- LIBRARY UNTUK CONVERT HTML KARTU KE GAMBAR & PDF -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
     <!-- ======================================================================
          1. STYLE CSS UTAMA
@@ -548,6 +549,7 @@
                 <button class="btn btn-download" onclick="downloadExcelDenganKop('anggota')"><i class="fas fa-file-download"></i> DOWNLOAD EXCEL ANGGOTA</button>
                 <button class="btn btn-primary" onclick="printAllCardsMassal()"><i class="fas fa-print"></i> CETAK SEMUA KARTU (MASSAL)</button>
                 <button class="btn btn-excel" onclick="openMassalPdfModal()"><i class="fas fa-file-pdf"></i> DOWNLOAD KARTU PDF (MASSAL)</button>
+                <button class="btn btn-excel" onclick="openMassalPdfModal()"><i class="fas fa-file-archive"></i> DOWNLOAD KARTU ZIP (MASSAL)</button>
                 <button class="btn btn-danger-all" onclick="confirmClearAll('anggota')"><i class="fas fa-trash-restore"></i> HAPUS SEMUA DATA ANGGOTA</button>
             </div>
         </div>
@@ -1070,6 +1072,38 @@
         <div class="modal-actions">
             <button type="button" class="btn btn-excel" style="flex: 1;" onclick="downloadMassalPdfSelected(false)">
                 <i class="fas fa-file-pdf"></i> DOWNLOAD YANG DIPILIH
+            </button>
+            <button type="button" class="btn btn-delete" style="flex: 1;" onclick="closeModal('massalPdfModal')">BATAL</button>
+        </div>
+    </div>
+</div>
+    
+<!-- MODAL PILIHAN DOWNLOAD ARSIP ZIP KARTU MASSAL -->
+<div id="massalPdfModal" class="modal">
+    <div class="modal-content" style="max-width: 520px; text-align: left;">
+        <h3 style="text-align: center; color: #ffd700;"><i class="fas fa-file-archive"></i> DOWNLOAD KARTU ARSIP ZIP (MASSAL)</h3>
+        <hr class="section-divider">
+        
+        <div style="display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" style="flex: 1; font-size: 0.9rem;" onclick="downloadMassalPdfSelected(true)">
+                <i class="fas fa-download"></i> DOWNLOAD SEMUA SEKALIGUS (.ZIP)
+            </button>
+        </div>
+
+        <p style="font-size: 0.9rem; color: #e6c200; margin-bottom: 8px;">Atau pilih nama anggota tertentu di bawah ini:</p>
+        
+        <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+            <input type="text" id="searchMassalPdfInput" placeholder="Cari nama / NRA..." oninput="filterMassalPdfChecklist(this.value)" style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid #ffd700; background: #0a0a0a; color: #fff;">
+            <button type="button" class="btn btn-edit" onclick="toggleAllMassalPdfCheckboxes(true)">Pilih Semua</button>
+            <button type="button" class="btn btn-delete" onclick="toggleAllMassalPdfCheckboxes(false)">Reset</button>
+        </div>
+
+        <div id="massalPdfChecklist" style="max-height: 240px; overflow-y: auto; border: 1px solid rgba(255,215,0,0.35); border-radius: 8px; padding: 10px; background: rgba(0,0,0,0.55); margin-bottom: 15px;">
+        </div>
+
+        <div class="modal-actions">
+            <button type="button" class="btn btn-excel" style="flex: 1;" onclick="downloadMassalPdfSelected(false)">
+                <i class="fas fa-file-archive"></i> DOWNLOAD YANG DIPILIH (.ZIP)
             </button>
             <button type="button" class="btn btn-delete" style="flex: 1;" onclick="closeModal('massalPdfModal')">BATAL</button>
         </div>
@@ -2530,7 +2564,7 @@ function printCardSingle() {
 // FUNGSI CETAK MASSAL PRESISI (2x2 GRID = 4 KARTU PER LEMBAR - AMAN A4 & F4)
 // ============================================================================
 // ============================================================================
-    // FUNGSI CETAK MASSAL (PILIHAN KERTAS A4 = 6 KARTU | F4 = 9 KARTU)
+    // 1. FUNGSI CETAK MASSAL (PILIHAN KERTAS A4 = 6 KARTU | F4 = 9 KARTU)
     // ============================================================================
     function printAllCardsMassal() {
         if (!globalDataMaster || globalDataMaster.length === 0) {
@@ -2603,7 +2637,6 @@ function printCardSingle() {
         });
 
         setTimeout(() => {
-            // Konversi canvas QR ke gambar <img> agar QR tidak hilang saat jendela cetak terbuka
             hiddenContainer.querySelectorAll(".qr-box").forEach(box => {
                 const c = box.querySelector("canvas");
                 if (c) {
@@ -2677,6 +2710,210 @@ function printCardSingle() {
             </html>`);
             printWin.document.close();
         }, 500);
+    }
+
+    // ============================================================================
+    // 2. FUNGSI DOWNLOAD ARSIP ZIP (BERISI PDF INDIVIDUAL PER ANGGOTA)
+    // ============================================================================
+    function openMassalPdfModal() {
+        if (!globalDataMaster || globalDataMaster.length === 0) {
+            return showCustomAlert("PERINGATAN", "Tidak ada data anggota untuk didownload!", "fa-exclamation-circle");
+        }
+
+        const checklist = document.getElementById("massalPdfChecklist");
+        checklist.innerHTML = "";
+        document.getElementById("searchMassalPdfInput").value = "";
+
+        globalDataMaster.forEach((a, idx) => {
+            let nis = (a["NRA"] || a["nra"] || a["NIS/NISN"] || a["NIS"] || a["nis"] || "-").toString().trim();
+            let nama = a["NAMA LENGKAP"] || a["Nama_Lengkap"] || a["nama"] || "-";
+            let kelas = a["KELAS"] || a["Kelas"] || a["kelas"] || "-";
+
+            checklist.innerHTML += `
+                <label class="massal-pdf-item" style="display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid rgba(255,215,0,0.15); cursor: pointer; color: #fff; font-size: 0.92rem;">
+                    <input type="checkbox" class="massal-pdf-checkbox" value="${idx}" checked style="width: 16px; height: 16px; accent-color: #ffd700;">
+                    <span><strong>[${nis}]</strong> ${nama} <span style="color:#e6c200;">(${kelas})</span></span>
+                </label>
+            `;
+        });
+
+        document.getElementById("massalPdfModal").style.display = "flex";
+    }
+
+    function filterMassalPdfChecklist(query) {
+        const q = query.toLowerCase();
+        document.querySelectorAll(".massal-pdf-item").forEach(item => {
+            item.style.display = item.innerText.toLowerCase().includes(q) ? "flex" : "none";
+        });
+    }
+
+    function toggleAllMassalPdfCheckboxes(checkedState) {
+        document.querySelectorAll(".massal-pdf-checkbox").forEach(cb => {
+            if (cb.closest(".massal-pdf-item").style.display !== "none") {
+                cb.checked = checkedState;
+            }
+        });
+    }
+
+    async function downloadMassalPdfSelected(isAll) {
+        let selectedMembers = [];
+
+        if (isAll) {
+            selectedMembers = [...globalDataMaster];
+        } else {
+            document.querySelectorAll(".massal-pdf-checkbox:checked").forEach(cb => {
+                const idx = parseInt(cb.value, 10);
+                if (globalDataMaster[idx]) selectedMembers.push(globalDataMaster[idx]);
+            });
+        }
+
+        if (selectedMembers.length === 0) {
+            return showCustomAlert("PERINGATAN", "Pilih minimal satu nama anggota terlebih dahulu!", "fa-exclamation-circle");
+        }
+
+        closeModal("massalPdfModal");
+        showCustomAlert("MEMPROSES ARSIP ZIP", `Menyiapkan 0 dari ${selectedMembers.length} kartu PDF individual ke dalam file ZIP...`, "fa-spinner fa-spin");
+
+        const { jsPDF } = window.jspdf;
+        const zip = new JSZip();
+        const folderKartu = zip.folder("Kartu_Anggota_Paskibra");
+
+        const cardWrapper = document.createElement("div");
+        cardWrapper.style.position = "fixed";
+        cardWrapper.style.left = "-9999px";
+        cardWrapper.style.top = "0";
+        document.body.appendChild(cardWrapper);
+
+        try {
+            for (let i = 0; i < selectedMembers.length; i++) {
+                const member = selectedMembers[i];
+                const nraText = (member["NRA"] || member["nra"] || member["NIS/NISN"] || member["NIS"] || member["nis"] || "-").toString().trim();
+                const namaText = (member["NAMA LENGKAP"] || member["Nama_Lengkap"] || member["nama"] || "Anggota").toString().trim();
+                const kelasText = `${member["KELAS"] || member["Kelas"] || "-"} | ${member["JABATAN"] || member["Jabatan"] || "Anggota"}`;
+
+                const dialogMsg = document.getElementById("dialogMessage");
+                if (dialogMsg) {
+                    dialogMsg.innerText = `Memproses kartu ke-${i + 1} dari ${selectedMembers.length}: ${namaText}...`;
+                }
+
+                const tempQr = document.createElement("div");
+                new QRCode(tempQr, {
+                    text: String(nraText || "-"),
+                    width: 300,
+                    height: 300,
+                    correctLevel: QRCode.CorrectLevel.H
+                });
+                await new Promise(r => setTimeout(r, 60));
+                const qrCanvas = tempQr.querySelector("canvas");
+                const qrBase64 = qrCanvas ? qrCanvas.toDataURL("image/png") : "";
+
+                cardWrapper.innerHTML = `
+                    <div id="zipCardTarget" style="
+                        width: 325px; 
+                        height: 525px; 
+                        background: linear-gradient(160deg, #003314 0%, #0a0a0a 100%); 
+                        border: 3px solid #ffd700; 
+                        border-radius: 14px; 
+                        padding: 20px 16px; 
+                        color: #fff; 
+                        text-align: center; 
+                        box-sizing: border-box; 
+                        display: flex; 
+                        flex-direction: column; 
+                        align-items: center; 
+                        justify-content: space-between;
+                        font-family: 'AMCAP Eternal', 'Segoe UI', sans-serif;">
+                        
+                        <div style="width: 100%;">
+                            <img src="assets/FIX.png" crossorigin="anonymous" style="width: 55px; height: 55px; margin-bottom: 6px; object-fit: contain;">
+                            <h4 style="color: #ffd700; margin: 0; font-size: 1.1rem; letter-spacing: 1px; line-height: 1.15;">PASKIBRA SMK NEGERI 1 RANCAH</h4>
+                            <p style="font-size: 0.8rem; color: #e6c200; margin-top: 3px; letter-spacing: 1px;">KARTU TANDA ANGGOTA</p>
+                            <div style="width: 85%; height: 1.5px; background: rgba(255, 215, 0, 0.45); margin: 8px auto 0 auto;"></div>
+                        </div>
+
+                        <div style="width: 100%; padding: 0 5px;">
+                            <h3 style="color: #ffffff; font-size: 1.45rem; margin: 0; text-transform: uppercase; letter-spacing: 1px; line-height: 1.15;">${namaText}</h3>
+                            <p style="color: #e6c200; font-size: 0.95rem; margin-top: 5px; letter-spacing: 1px;">${kelasText}</p>
+                        </div>
+
+                        <div style="width: 100%;">
+                            <div id="zipWhiteQrSlot" style="width: 156px; height: 156px; padding: 8px; box-sizing: border-box; background: #ffffff; border-radius: 8px; margin: 0 auto;"></div>
+                            <p style="color: #ffd700; font-size: 1.25rem; font-weight: bold; margin-top: 8px; letter-spacing: 1.5px;">${nraText}</p>
+                        </div>
+                    </div>
+                `;
+
+                const logoImg = cardWrapper.querySelector("img");
+                if (logoImg && !logoImg.complete) {
+                    await new Promise(resolve => { logoImg.onload = resolve; logoImg.onerror = resolve; });
+                }
+
+                const targetElement = document.getElementById("zipCardTarget");
+                const whiteSlot = document.getElementById("zipWhiteQrSlot");
+                const cardRect = targetElement.getBoundingClientRect();
+                const slotRect = whiteSlot.getBoundingClientRect();
+
+                const pxToMmX = 65 / cardRect.width;
+                const pxToMmY = 105 / cardRect.height;
+                const innerPaddingPx = 8;
+
+                const qrX_mm = ((slotRect.left - cardRect.left) + innerPaddingPx) * pxToMmX;
+                const qrY_mm = ((slotRect.top - cardRect.top) + innerPaddingPx) * pxToMmY;
+                const qrW_mm = (slotRect.width - (innerPaddingPx * 2)) * pxToMmX;
+                const qrH_mm = (slotRect.height - (innerPaddingPx * 2)) * pxToMmY;
+
+                const canvas = await html2canvas(targetElement, {
+                    scale: 2.5,
+                    useCORS: true,
+                    allowTaint: true,
+                    backgroundColor: "#051409",
+                    logging: false
+                });
+
+                const singlePdf = new jsPDF({
+                    orientation: 'portrait',
+                    unit: 'mm',
+                    format: [65, 105]
+                });
+
+                singlePdf.addImage(canvas.toDataURL("image/png"), 'PNG', 0, 0, 65, 105);
+                if (qrBase64) {
+                    singlePdf.addImage(qrBase64, 'PNG', qrX_mm, qrY_mm, qrW_mm, qrH_mm);
+                }
+
+                const safeNra = nraText.replace(/[\\/:*?"<>|]/g, "_");
+                const safeNama = namaText.replace(/[\\/:*?"<>|]/g, "_");
+                const pdfFileName = (safeNra && safeNra !== "-") ? `${safeNra} - ${safeNama}.pdf` : `${safeNama}.pdf`;
+                
+                const pdfArrayBuffer = singlePdf.output("arraybuffer");
+                folderKartu.file(pdfFileName, pdfArrayBuffer);
+            }
+
+            if (document.getElementById("dialogMessage")) {
+                document.getElementById("dialogMessage").innerText = "Mengompres file ke dalam arsip ZIP...";
+            }
+
+            const zipBlob = await zip.generateAsync({ type: "blob" });
+            const labelFile = isAll ? "Semua_Anggota" : `${selectedMembers.length}_Anggota_Terpilih`;
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(zipBlob);
+            link.download = `Kartu_Paskibra_${labelFile}.zip`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(link.href);
+
+            closeModal("customDialogModal");
+            showCustomAlert("SELESAI", `Arsip ZIP berisi ${selectedMembers.length} file PDF kartu anggota berhasil didownload dan siap dibagikan ke grup!`);
+        } catch (err) {
+            console.error("Error ZIP Massal:", err);
+            closeModal("customDialogModal");
+            showCustomAlert("GAGAL", "Terjadi kendala saat membuat arsip ZIP kartu.", "fa-times-circle");
+        } finally {
+            if (document.body.contains(cardWrapper)) {
+                document.body.removeChild(cardWrapper);
+            }
+        }
     }
 // ============================================================================
 // FUNGSI DOWNLOAD PDF MASSAL (OPSI SEKALIGUS ATAU PILIH NAMA ANGGOTA)
